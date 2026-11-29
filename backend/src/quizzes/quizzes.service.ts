@@ -8,7 +8,7 @@ import {
 import { DuplicateSubmissionError, QuizRepository } from '../db/quiz.repository';
 import { rankByAccuracy } from '../domain/ranking';
 import { InvalidAnswersError, scoreSubmission } from '../domain/scoring';
-import { Profile, QuizRecord } from '../domain/types';
+import { AttemptAnswerRecord, AttemptRecord, Profile, QuizRecord } from '../domain/types';
 import { AssignQuizDto, CreateQuizDto, SubmitAttemptDto } from './dto';
 
 @Injectable()
@@ -116,14 +116,16 @@ export class QuizzesService {
       throw error;
     }
 
+    let attempt: AttemptRecord;
     try {
-      await this.repo.createAttempt(assignment.id, score);
+      attempt = await this.repo.createAttempt(assignment.id, score);
     } catch (error) {
       // a second request that raced past the check above
       if (error instanceof DuplicateSubmissionError) throw new ConflictException(error.message);
       throw error;
     }
-    return this.result(student, quizId);
+    // everything the result needs is already in memory: no need to read it back
+    return this.buildResult(quiz, attempt, score.answers);
   }
 
   /** Result after submission, including the correct answers. */
@@ -131,8 +133,11 @@ export class QuizzesService {
     const { quiz, assignment } = await this.assignedQuiz(student, quizId);
     const attempt = await this.repo.getAttempt(assignment.id);
     if (!attempt) throw new NotFoundException('You have not submitted this quiz yet');
-    const answers = new Map((await this.repo.getAttemptAnswers(attempt.id)).map((a) => [a.questionId, a]));
+    return this.buildResult(quiz, attempt, await this.repo.getAttemptAnswers(attempt.id));
+  }
 
+  private buildResult(quiz: QuizRecord, attempt: AttemptRecord, answerList: AttemptAnswerRecord[]) {
+    const answers = new Map(answerList.map((a) => [a.questionId, a]));
     return {
       quizId: quiz.id,
       title: quiz.title,

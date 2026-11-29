@@ -12,6 +12,7 @@ import {
   StudentAssignmentSummary,
   TeacherQuizSummary,
 } from '../domain/types';
+import { TtlCache } from '../common/ttl-cache';
 import { DuplicateSubmissionError, QuizRepository } from './quiz.repository';
 
 const UNIQUE_VIOLATION = '23505';
@@ -33,6 +34,18 @@ function toProfile(row: any): Profile {
 
 @Injectable()
 export class PgQuizRepository extends QuizRepository implements OnModuleDestroy {
+  /**
+   * Quizzes cannot be edited after creation, so a cached copy is never stale.
+   * The attempt, submit, result and leaderboard screens all read the quiz,
+   * so this saves two queries on most student requests.
+   */
+  private readonly quizCache = new TtlCache<QuizRecord>(10 * 60_000, 500);
+  /**
+   * The auth guard loads the profile on every request. Roles and names change
+   * rarely, so a short TTL removes that query for active users.
+   */
+  private readonly profileCache = new TtlCache<Profile>(60_000, 5000);
+
   constructor(private readonly pool: Pool) {
     super();
   }
@@ -57,8 +70,13 @@ export class PgQuizRepository extends QuizRepository implements OnModuleDestroy 
   }
 
   async getProfile(userId: string): Promise<Profile | null> {
+    const cached = this.profileCache.get(userId);
+    if (cached) return cached;
     const { rows } = await this.pool.query('select id, display_name, role from profiles where id = $1', [userId]);
-    return rows[0] ? toProfile(rows[0]) : null;
+    if (!rows[0]) return null; // not cached: the sign-up trigger may not have run yet
+    const profile = toProfile(rows[0]);
+    this.profileCache.set(userId, profile);
+    return profile;
   }
 
   async listStudents(): Promise<Profile[]> {
@@ -108,20 +126,23 @@ export class PgQuizRepository extends QuizRepository implements OnModuleDestroy 
   }
 
   async getQuiz(quizId: string): Promise<QuizRecord | null> {
-    const quiz = await this.pool.query(
-      'select id, teacher_id, title, description, created_at from quizzes where id = $1',
-      [quizId],
-    );
-    if (!quiz.rows[0]) return null;
-    const { rows } = await this.pool.query(
+    const cached = this.quizCache.get(quizId);
+    if (cached) return cached;
+
+    // the two queries are independent, so run them in parallel
+    const [quiz, { rows }] = await Promise.all([
+      this.pool.query('select id, teacher_id, title, description, created_at from quizzes where id = $1', [quizId]),
+      this.pool.query(
       `select q.id as question_id, q.position as question_position, q.text as question_text,
               o.id as option_id, o.position as option_position, o.text as option_text, o.is_correct
          from questions q
          join options o on o.question_id = q.id
         where q.quiz_id = $1
         order by q.position, o.position`,
-      [quizId],
-    );
+        [quizId],
+      ),
+    ]);
+    if (!quiz.rows[0]) return null;
     const questions = new Map<string, QuizRecord['questions'][number]>();
     for (const row of rows) {
       if (!questions.has(row.question_id)) {
@@ -140,7 +161,7 @@ export class PgQuizRepository extends QuizRepository implements OnModuleDestroy 
       });
     }
     const q = quiz.rows[0];
-    return {
+    const record: QuizRecord = {
       id: q.id,
       teacherId: q.teacher_id,
       title: q.title,
@@ -148,6 +169,8 @@ export class PgQuizRepository extends QuizRepository implements OnModuleDestroy 
       createdAt: new Date(q.created_at).toISOString(),
       questions: [...questions.values()],
     };
+    this.quizCache.set(quizId, record);
+    return record;
   }
 
   async listTeacherQuizzes(teacherId: string): Promise<TeacherQuizSummary[]> {

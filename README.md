@@ -138,6 +138,10 @@ npm run start:dev         # http://localhost:4000
 | `DATABASE_SSL` | `true` for Supabase |
 | `CORS_ORIGINS` | frontend origin(s), comma separated, e.g. `http://localhost:3000` |
 | `PORT` | default `4000` |
+| `SUPABASE_JWT_SECRET` | optional; only for projects still on the legacy HS256 JWT secret (Project Settings → API) |
+| `AUTH_VERIFY_MODE` | `local` (default) or `remote` |
+| `DB_POOL_MAX` | Postgres connections per API instance, default `10` |
+| `DB_QUERY_TIMEOUT_MS` | cancel slow queries, default `10000` |
 
 ### 3. Frontend
 ```bash
@@ -186,6 +190,8 @@ npm test
 | 5 | Equal scores get equal leaderboard ranks | `gives students with equal accuracy the same rank` → 1, 2, 2; the student who has not submitted is excluded |
 
 Extra cases cover:
+- local JWT verification: HS256 and ES256 tokens, plus bad signature, wrong audience or issuer, expiry and fallback (`test/performance.spec.ts`);
+- the cache's TTL and LRU eviction;
 - incomplete answers (`400`);
 - invalid quiz input (`400`);
 - a missing or invalid token (`401`);
@@ -207,12 +213,33 @@ Extra cases cover:
 
 ---
 
+## Performance and scalability
+
+What is in place:
+
+| Change | Effect |
+|---|---|
+| **Local JWT verification** (`LocalJwtVerifier`, `jose`) | Tokens are checked against the project's JWKS, downloaded once and cached, or with the HS256 secret. This removes a network call to Supabase Auth from every request. If the token can't be checked locally, it falls back to `auth.getUser`. |
+| **Profile cache** (60 s TTL) | The guard needs the user's role on every request. Active users now skip that query. |
+| **Quiz cache** (10 min TTL) | Quizzes cannot be edited, so a cached copy is never stale. The attempt, submit, result and leaderboard screens skip two queries. |
+| **Parallel quiz queries** | When the cache misses, the quiz row and the question/option rows are fetched at the same time. |
+| **Submit returns from memory** | After saving an attempt, the result is built from the data already loaded, without four read-back queries. |
+| **Indexes match the queries** | `quizzes (teacher_id, created_at)`, `quiz_assignments (student_id)`, plus the unique constraints, which double as indexes for every lookup. |
+| **Pool limits and query timeout** | `DB_POOL_MAX` and `DB_QUERY_TIMEOUT_MS`. A slow query fails fast instead of starving the pool. |
+
+A typical student request goes from three network round-trips (Supabase Auth, profile query, quiz queries) to about one.
+
+**Scaling out.** The API is stateless: no sessions, and every request carries its token. You can therefore run several instances behind a load balancer. Then:
+- the caches are per instance. That is safe, because quizzes are immutable and profiles rarely change. Moving `TtlCache` to Redis would share them across instances;
+- keep `instances × DB_POOL_MAX` under the connection limit of Supabase's pooler. With many instances, or serverless, use the **transaction pooler** (port 6543);
+- leaderboards and analytics currently load every assignment of a quiz. That is fine for classes of hundreds. For very large quizzes, the next steps are: rank in SQL (`rank() over (order by accuracy desc)`) with `limit/offset`; paginate the list endpoints; and cache leaderboards briefly, invalidating them on submit.
+
 ## Assumptions, trade-offs and known limitations
 
 - **Role chosen at registration.** Anyone can register as a teacher. A real product would invite teachers or have an admin approve them. The trigger only accepts `teacher` or `student`, and anything else becomes `student`.
 - **All students are visible to every teacher.** There are no classes or schools, so any teacher can assign to any student. Class or roster scoping would be the next step.
 - **Quizzes cannot be edited or deleted.** This keeps submitted attempts consistent with the questions they answered. Editing would need versioning, or locking once assigned.
-- **Token check calls Supabase.** Each request makes one call to Supabase Auth. That is simple and respects sign-out, but costs a network round-trip. Verifying the JWT locally against the project's JWKS and caching the profile would cut latency.
+- **Signed-out tokens stay valid until they expire.** Tokens are verified locally for speed, so a token keeps working for up to its lifetime (1 hour by default) after sign-out. Set `AUTH_VERIFY_MODE=remote` to check with Supabase Auth on every request instead.
 - **No timer and no save-in-progress.** Answers stay in the browser until submit. Reloading the page clears them.
 - **Leaderboards show display names to other assigned students.** The brief requires this. Emails are never exposed.
 - **Answer review after submission.** After submitting, students see the correct answer for each question. Scores are visible after submission, as the brief specifies.
