@@ -4,6 +4,9 @@ A quiz-based learning and analytics platform with two roles:
 - **Teachers** create multiple-choice quizzes, assign them to students, and track completion and accuracy.
 - **Students** take their assigned quizzes once, see their score, and compare results on a per-quiz leaderboard.
 
+**Live demo:** https://joraiq-quiz.vercel.app · API: https://joraiq-quiz-api.onrender.com/health
+Demo logins are listed under [Demo accounts](#demo-accounts-created-by-npm-run-seed). The API runs on Render's free tier and sleeps when idle, so the first request after a while can take about 50 s.
+
 | Layer | Technology |
 |---|---|
 | Frontend | Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS |
