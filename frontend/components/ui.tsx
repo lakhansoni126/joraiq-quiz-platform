@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useRef } from 'react';
 import { useAuth } from '@/lib/auth';
 
 export function cx(...classes: (string | false | null | undefined)[]) {
@@ -12,15 +13,16 @@ export function Button({
   variant = 'primary',
   className,
   ...props
-}: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' }) {
+}: React.ComponentProps<'button'> & { variant?: 'primary' | 'secondary' | 'ghost' | 'danger' }) {
   return (
     <button
       {...props}
       className={cx(
         'inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50',
-        variant === 'primary' && 'bg-brand-600 text-white hover:bg-brand-700',
-        variant === 'secondary' && 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
+        variant === 'primary' && 'bg-accent text-white hover:bg-accent-hover',
+        variant === 'secondary' && 'border border-slate-300 bg-surface text-slate-700 hover:bg-slate-50',
         variant === 'ghost' && 'text-slate-600 hover:bg-slate-100',
+        variant === 'danger' && 'bg-danger text-white hover:bg-danger-hover',
         className,
       )}
     />
@@ -41,7 +43,7 @@ export function LinkButton({
       href={href}
       className={cx(
         'inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium transition',
-        variant === 'primary' ? 'bg-brand-600 text-white hover:bg-brand-700' : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
+        variant === 'primary' ? 'bg-accent text-white hover:bg-accent-hover' : 'border border-slate-300 bg-surface text-slate-700 hover:bg-slate-50',
       )}
     >
       {children}
@@ -50,7 +52,7 @@ export function LinkButton({
 }
 
 export function Card({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <div className={cx('rounded-xl border border-slate-200 bg-white p-5 shadow-sm', className)}>{children}</div>;
+  return <div className={cx('rounded-xl border border-slate-200 bg-surface p-5 shadow-sm', className)}>{children}</div>;
 }
 
 export function Spinner() {
@@ -76,7 +78,7 @@ export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () =
 
 export function EmptyState({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
+    <div className="rounded-xl border border-dashed border-slate-300 bg-surface p-10 text-center">
       <p className="font-medium text-slate-700">{title}</p>
       {children && <div className="mt-2 text-sm text-slate-500">{children}</div>}
     </div>
@@ -117,15 +119,106 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
   );
 }
 
+/**
+ * In-app confirmation dialog (replaces window.confirm). Esc or a click on the
+ * backdrop cancels; focus moves to the confirm button and back afterwards.
+ */
+export function ConfirmDialog({
+  open,
+  title,
+  children,
+  confirmLabel = 'Confirm',
+  cancelLabel = 'Cancel',
+  tone = 'primary',
+  busy = false,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean;
+  title: string;
+  children?: React.ReactNode;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  tone?: 'primary' | 'danger';
+  busy?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef(onCancel);
+  cancelRef.current = onCancel;
+
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement as HTMLElement | null;
+    confirmRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') cancelRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      previous?.focus();
+    };
+  }, [open]);
+
+  if (!open) return null;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onCancel();
+      }}
+    >
+      <div role="alertdialog" aria-modal="true" aria-labelledby="dialog-title" aria-describedby="dialog-body" className="w-full max-w-sm rounded-xl border border-slate-200 bg-surface p-5 shadow-xl">
+        <h2 id="dialog-title" className="text-lg font-semibold text-slate-900">{title}</h2>
+        {children && <div id="dialog-body" className="mt-2 text-sm text-slate-600">{children}</div>}
+        <div className="mt-5 flex justify-end gap-2">
+          <Button variant="secondary" onClick={onCancel} disabled={busy}>{cancelLabel}</Button>
+          <Button ref={confirmRef} variant={tone} onClick={onConfirm} disabled={busy}>{confirmLabel}</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NavLink({ href, children, exact = false }: { href: string; children: React.ReactNode; exact?: boolean }) {
+  const pathname = usePathname();
+  const active = exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+  return (
+    <Link
+      href={href}
+      aria-current={active ? 'page' : undefined}
+      className={cx('rounded-lg px-3 py-1.5 font-medium transition', active ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-100')}
+    >
+      {children}
+    </Link>
+  );
+}
+
 export function NavBar() {
   const { profile, signOut } = useAuth();
   const router = useRouter();
   return (
-    <header className="border-b border-slate-200 bg-white">
+    <header className="border-b border-slate-200 bg-surface">
       <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
-        <Link href="/" className="font-semibold text-brand-700">
-          JoraIQ Quiz
-        </Link>
+        <div className="flex items-center gap-4">
+          <Link href="/" className="font-semibold text-brand-700">
+            JoraIQ Quiz
+          </Link>
+          {profile && (
+            <nav className="flex items-center gap-1 text-sm" aria-label="Main">
+              {profile.role === 'teacher' ? (
+                <>
+                  <NavLink href="/teacher" exact>Quizzes</NavLink>
+                  <NavLink href="/teacher/quizzes/new">New quiz</NavLink>
+                </>
+              ) : (
+                <NavLink href="/student" exact>My quizzes</NavLink>
+              )}
+            </nav>
+          )}
+        </div>
         {profile && (
           <div className="flex items-center gap-3 text-sm">
             <span className="hidden text-slate-600 sm:inline">
@@ -148,7 +241,8 @@ export function NavBar() {
 }
 
 export function formatDate(iso: string) {
-  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  // fixed locale so every viewer sees the same format, e.g. "30 Nov 2026, 5:25 pm"
+  return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
 }
 
 export function pct(value: number | null | undefined) {

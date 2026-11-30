@@ -228,6 +228,31 @@ describe('Quiz API (e2e)', () => {
     await request(app.getHttpServer()).get(`/quizzes/${quiz.id}/leaderboard`).set(auth(teacher)).expect(200);
   });
 
+  it('un-assigns pending students but keeps submitted results', async () => {
+    const quiz = await createQuiz();
+    await assign(quiz.id, [alice, bob]);
+    await request(app.getHttpServer())
+      .post(`/student/quizzes/${quiz.id}/attempts`)
+      .set(auth(alice))
+      .send({ answers: answers(quiz, 2) })
+      .expect(201);
+
+    const res = await request(app.getHttpServer())
+      .post(`/teacher/quizzes/${quiz.id}/assignments/remove`)
+      .set(auth(teacher))
+      .send({ studentIds: [alice.id, bob.id] })
+      .expect(200);
+    expect(res.body).toEqual({ removed: 1, kept: 1 });
+    expect(repo.assignments.map((a) => a.studentId)).toEqual([alice.id]);
+
+    await request(app.getHttpServer()).get(`/student/quizzes/${quiz.id}`).set(auth(bob)).expect(403);
+    await request(app.getHttpServer())
+      .post(`/teacher/quizzes/${quiz.id}/assignments/remove`)
+      .set(auth(otherTeacher))
+      .send({ studentIds: [alice.id] })
+      .expect(403);
+  });
+
   it('validates quiz creation input', async () => {
     const res = await request(app.getHttpServer())
       .post('/teacher/quizzes')

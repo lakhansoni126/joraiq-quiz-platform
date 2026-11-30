@@ -54,6 +54,13 @@ export class QuizzesService {
     return { assigned: created, alreadyAssigned: dto.studentIds.length - created };
   }
 
+  async unassign(teacher: Profile, quizId: string, dto: AssignQuizDto) {
+    await this.ownedQuiz(teacher, quizId);
+    const removed = await this.repo.unassignQuiz(quizId, dto.studentIds);
+    // students who already submitted keep their assignment and result
+    return { removed, kept: dto.studentIds.length - removed };
+  }
+
   async analytics(teacher: Profile, quizId: string) {
     const quiz = await this.ownedQuiz(teacher, quizId);
     const rows = await this.repo.listQuizAssignments(quizId);

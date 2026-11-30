@@ -33,6 +33,8 @@ export abstract class QuizRepository {
 
   /** Inserts assignments, ignoring students who already have one. Returns how many were new. */
   abstract assignQuiz(quizId: string, studentIds: string[]): Promise<number>;
+  /** Deletes assignments that have no attempt yet. Returns how many were removed. */
+  abstract unassignQuiz(quizId: string, studentIds: string[]): Promise<number>;
   abstract getAssignment(quizId: string, studentId: string): Promise<AssignmentRecord | null>;
   abstract listStudentAssignments(studentId: string): Promise<StudentAssignmentSummary[]>;
   abstract listQuizAssignments(quizId: string): Promise<AssignmentWithAttempt[]>;

@@ -92,6 +92,17 @@ export class InMemoryQuizRepository extends QuizRepository {
     return created;
   }
 
+  async unassignQuiz(quizId: string, studentIds: string[]) {
+    const before = this.assignments.length;
+    this.assignments = this.assignments.filter(
+      (a) =>
+        a.quizId !== quizId ||
+        !studentIds.includes(a.studentId) ||
+        this.attempts.some((t) => t.assignmentId === a.id),
+    );
+    return before - this.assignments.length;
+  }
+
   async getAssignment(quizId: string, studentId: string) {
     return this.assignments.find((a) => a.quizId === quizId && a.studentId === studentId) ?? null;
   }

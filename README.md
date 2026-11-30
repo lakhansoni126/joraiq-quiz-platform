@@ -101,6 +101,7 @@ All endpoints except `/health` need `Authorization: Bearer <Supabase access toke
 | GET | `/teacher/quizzes` | teacher | own quizzes with question / assigned / completed counts |
 | GET | `/teacher/quizzes/:quizId` | teacher (owner) | quiz with the answer key |
 | POST | `/teacher/quizzes/:quizId/assignments` | teacher (owner) | `{ studentIds: uuid[] }`; already-assigned students are skipped |
+| POST | `/teacher/quizzes/:quizId/assignments/remove` | teacher (owner) | `{ studentIds: uuid[] }`; un-assigns students who have not submitted; submitted results are kept |
 | GET | `/teacher/quizzes/:quizId/analytics` | teacher (owner) | assigned / completed counts, average accuracy, per-student score and status |
 | GET | `/student/quizzes` | student | assigned quizzes with status and score |
 | GET | `/student/quizzes/:quizId` | student (assigned) | questions and options for the attempt, without the answer key |

@@ -1,7 +1,7 @@
 'use client';
 
-import { useParams } from 'next/navigation';
-import { Card, cx, EmptyState, ErrorBox, LinkButton, PageHeader, pct, Spinner } from '@/components/ui';
+import { useParams, useRouter } from 'next/navigation';
+import { Button, Card, cx, EmptyState, ErrorBox, PageHeader, pct, Spinner } from '@/components/ui';
 import { Leaderboard } from '@/lib/api';
 import { homeFor, RequireRole, useAuth } from '@/lib/auth';
 import { useApi } from '@/lib/use-api';
@@ -11,6 +11,12 @@ const medal = (rank: number) => (rank === 1 ? '🥇' : rank === 2 ? '🥈' : ran
 function LeaderboardView() {
   const { quizId } = useParams<{ quizId: string }>();
   const { profile } = useAuth();
+  const router = useRouter();
+  // go back to wherever the user came from (result, analytics, dashboard); fall back to home
+  const goBack = () => {
+    if (window.history.length > 1) router.back();
+    else router.push(profile ? homeFor(profile.role) : '/');
+  };
   const { data, error, loading, reload } = useApi<Leaderboard>(`/quizzes/${quizId}/leaderboard`);
 
   if (loading) return <Spinner />;
@@ -28,7 +34,7 @@ function LeaderboardView() {
               : 'Submit the quiz to appear on the leaderboard.'
             : `${data.entries.length} completed attempt(s)`
         }
-        action={<LinkButton href={profile ? homeFor(profile.role) : '/'} variant="secondary">Back</LinkButton>}
+        action={<Button variant="secondary" onClick={goBack}>← Back</Button>}
       />
       {data.entries.length === 0 ? (
         <EmptyState title="No completed attempts yet" />
@@ -47,11 +53,11 @@ function LeaderboardView() {
               {data.entries.map((e, i) => (
                 <tr key={i} className={cx(e.isCurrentUser && 'bg-brand-50 font-semibold')}>
                   <td className="px-5 py-3">
-                    #{e.rank} {medal(e.rank)}
+                    #{e.rank} <span aria-hidden>{medal(e.rank)}</span>
                   </td>
                   <td className="px-5 py-3">
                     {e.displayName}
-                    {e.isCurrentUser && <span className="ml-2 rounded-full bg-brand-600 px-2 py-0.5 text-xs text-white">You</span>}
+                    {e.isCurrentUser && <span className="ml-2 rounded-full bg-accent px-2 py-0.5 text-xs text-white">You</span>}
                   </td>
                   <td className="px-5 py-3">{e.correctCount} / {e.totalQuestions}</td>
                   <td className="px-5 py-3">{pct(e.accuracy)}</td>

@@ -206,6 +206,17 @@ export class PgQuizRepository extends QuizRepository implements OnModuleDestroy 
     return rowCount ?? 0;
   }
 
+  async unassignQuiz(quizId: string, studentIds: string[]): Promise<number> {
+    // a submitted attempt is a result, so those assignments are kept
+    const { rowCount } = await this.pool.query(
+      `delete from quiz_assignments a
+       where a.quiz_id = $1 and a.student_id = any($2::uuid[])
+         and not exists (select 1 from attempts t where t.assignment_id = a.id)`,
+      [quizId, studentIds],
+    );
+    return rowCount ?? 0;
+  }
+
   async getAssignment(quizId: string, studentId: string): Promise<AssignmentRecord | null> {
     const { rows } = await this.pool.query(
       'select id, quiz_id, student_id, assigned_at from quiz_assignments where quiz_id = $1 and student_id = $2',

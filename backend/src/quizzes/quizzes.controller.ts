@@ -54,6 +54,12 @@ export class TeacherController {
     return this.quizzes.assign(user, quizId, dto);
   }
 
+  @Post('quizzes/:quizId/assignments/remove')
+  @HttpCode(200)
+  unassign(@CurrentUser() user: Profile, @Param('quizId', uuid) quizId: string, @Body() dto: AssignQuizDto) {
+    return this.quizzes.unassign(user, quizId, dto);
+  }
+
   @Get('quizzes/:quizId/analytics')
   analytics(@CurrentUser() user: Profile, @Param('quizId', uuid) quizId: string) {
     return this.quizzes.analytics(user, quizId);

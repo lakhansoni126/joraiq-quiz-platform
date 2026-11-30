@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname, useRouter } from 'next/navigation';
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api, ApiError, Profile, Role } from './api';
 import { supabase } from './supabase';
 
@@ -20,18 +20,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // auth events can fire refreshes back to back (sign-up signs in, then we sign out);
+  // only the latest one may write state, so a slow stale /me can't log the user back in
+  const latest = useRef(0);
+
   const refresh = useCallback(async () => {
+    const id = ++latest.current;
     setLoading(true);
     setError(null);
     try {
       const { data } = await supabase.auth.getSession();
-      setProfile(data.session ? await api<Profile>('/me') : null);
+      const next = data.session ? await api<Profile>('/me') : null;
+      if (id === latest.current) setProfile(next);
     } catch (e) {
+      if (id !== latest.current) return;
       setProfile(null);
       // a 401 just means "signed out"; anything else is worth showing
       if (!(e instanceof ApiError && e.status === 401)) setError((e as Error).message);
     } finally {
-      setLoading(false);
+      if (id === latest.current) setLoading(false);
     }
   }, []);
 
@@ -44,6 +51,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refresh]);
 
   const signOut = useCallback(async () => {
+    latest.current++;
     await supabase.auth.signOut();
     setProfile(null);
   }, []);
@@ -56,6 +64,9 @@ export function useAuth() {
   if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
   return ctx;
 }
+
+/** sessionStorage key: email of a just-registered user, used to prefill the login form */
+export const REGISTERED_EMAIL_KEY = 'joraiq:registered-email';
 
 export function homeFor(role: Role) {
   return role === 'teacher' ? '/teacher' : '/student';

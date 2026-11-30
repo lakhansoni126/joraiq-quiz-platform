@@ -4,7 +4,7 @@ import { AuthProvider } from '@/lib/auth';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'JoraIQ Quiz',
+  title: { default: 'JoraIQ Quiz', template: '%s · JoraIQ Quiz' },
   description: 'Create, assign and take quizzes, with analytics and leaderboards.',
 };
 
